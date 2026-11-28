@@ -46,6 +46,16 @@ summary{cursor:pointer;color:var(--mut)}
 <option value="article">Только статью (без блоков вокруг)</option>
 <option value="full">Всю страницу (все блоки, без меню и скриптов)</option>
 </select>
+<label for="imgMode">Картинки из статьи</label>
+<select id="imgMode">
+<option value="none">Не сохранять</option>
+<option value="link">Ссылки на картинки</option>
+<option value="embed">Сжатые копии (до 30 КБ каждая)</option>
+</select>
+<label for="imgMax">Сколько картинок максимум</label>
+<select id="imgMax">
+<option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="20">20</option>
+</select>
 <label for="logoMode">Логотип</label>
 <select id="logoMode">
 <option value="embed">Встроить сжатую копию (до 10 КБ)</option>
@@ -3662,7 +3672,7 @@ if (typeof module === "object") {
 (function(){
 var $=function(i){return document.getElementById(i)};
 var DEF_WORKER="https://md-proxy.vapet-argent.workers.dev/";
-var MAXLOGO=10*1024;
+var MAXLOGO=5*1024,MAXIMG=30*1024,LOGOW=40;
 var cur={name:"page"};
 
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
@@ -3670,6 +3680,10 @@ $("worker").value=store("worker")||DEF_WORKER;
 $("logoMode").value=store("logoMode")||"embed";
 $("scope").value=store("scope")||"article";
 $("scope").onchange=function(){store("scope",this.value)};
+$("imgMode").value=store("imgMode")||"none";
+$("imgMax").value=store("imgMax")||"5";
+$("imgMode").onchange=function(){store("imgMode",this.value)};
+$("imgMax").onchange=function(){store("imgMax",this.value)};
 $("meta").checked=store("meta")!=="0";
 $("worker").onchange=function(){store("worker",this.value.trim())};
 $("logoMode").onchange=function(){store("logoMode",this.value)};
@@ -3712,11 +3726,11 @@ function blobToImg(b){
 }
 function toBlob(c,type,q){return new Promise(function(r){c.toBlob(r,type,q)})}
 
-async function compressLogo(blob){
+async function compressImg(blob,maxDim,maxBytes){
   var img=await blobToImg(blob);
   var w=img.naturalWidth||128,h=img.naturalHeight||128;
   if(!w||!h){w=128;h=128}
-  var size=Math.min(160,Math.max(w,h));
+  var size=Math.min(maxDim,Math.max(w,h));
   for(var s=size;s>=24;s=Math.round(s*0.8)){
     var k=s/Math.max(w,h);
     var c=document.createElement("canvas");
@@ -3724,15 +3738,15 @@ async function compressLogo(blob){
     c.getContext("2d").drawImage(img,0,0,c.width,c.height);
     for(var q=0.85;q>=0.4;q-=0.15){
       var out=await toBlob(c,"image/webp",q);
-      if(out&&out.type==="image/webp"&&out.size<=MAXLOGO)return out;
-      if(out&&out.type!=="image/webp"){ // браузер без webp
+      if(out&&out.type==="image/webp"&&out.size<=maxBytes)return out;
+      if(out&&out.type!=="image/webp"){
         out=await toBlob(c,"image/png");
-        if(out.size<=MAXLOGO)return out;
+        if(out.size<=maxBytes)return out;
         break;
       }
     }
   }
-  throw new Error("логотип не удалось сжать до 10 КБ");
+  throw new Error("не удалось сжать до "+Math.round(maxBytes/1024)+" КБ");
 }
 function blobToDataUrl(b){
   return new Promise(function(res,rej){var f=new FileReader();f.onload=function(){res(f.result)};f.onerror=rej;f.readAsDataURL(b)});
@@ -3762,9 +3776,24 @@ function toMd(html,base){
     var t=c.replace(/\s*\n+\s*/g," ").replace(/\s+/g," ").trim().replace(/\*\*|__/g,"").replace(/\s+/g," ").trim();
     return t?"\n\n"+"#".repeat(+n.nodeName.charAt(1))+" "+t+"\n\n":"";
   }});
-  td.addRule("noimg",{filter:["img","picture","svg","video","iframe","script","style"],replacement:function(){return ""}});
+  td.addRule("noimg",{filter:["svg","video","iframe","script","style"],replacement:function(){return ""}});
+  var imgs=[],imode=$("imgMode").value,imax=parseInt($("imgMax").value,10)||5;
+  td.addRule("img",{filter:"img",replacement:function(c,n){
+    if(imode==="none"||imgs.length>=imax)return "";
+    var src=n.getAttribute("src")||n.getAttribute("data-src")||(n.getAttribute("srcset")||"").split(",")[0].trim().split(" ")[0]||"";
+    if(!src||/^data:/i.test(src))return "";
+    var w=+n.getAttribute("width")||0,h=+n.getAttribute("height")||0;
+    if((w&&w<80)||(h&&h<80))return "";
+    try{src=new URL(src,base).href}catch(e){return ""}
+    if(!/^https?:/i.test(src))return "";
+    src=src.replace(/ /g,"%20").replace(/\(/g,"%28").replace(/\)/g,"%29");
+    if(imgs.indexOf(src)>=0)return "";
+    imgs.push(src);
+    var alt=(n.getAttribute("alt")||"").replace(/[\[\]|\n]/g," ").replace(/\s+/g," ").trim();
+    return "\n\n!["+alt+"]("+src+")\n\n";
+  }});
   var md=td.turndown(art.content).replace(/\n{3,}/g,"\n\n").trim();
-  return {title:(art.title||doc.title||"page").trim(),md:md,logoUrl:logoUrl,site:art.siteName||"",byline:art.byline||""};
+  return {imgs:imgs,title:(art.title||doc.title||"page").trim(),md:md,logoUrl:logoUrl,site:art.siteName||"",byline:art.byline||""};
 }
 
 function yamlStr(s){return '"'+String(s).replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/\s+/g," ")+'"'}
@@ -3773,28 +3802,40 @@ function safeName(t){return t.replace(/[\\/:*?"<>|#^\[\]]/g,"").replace(/\s+/g,"
 async function run(html,base,srcLabel){
   st("Выделяю основной текст...");
   var r=toMd(html,base);
-  var logoMd="",note=false,mode=$("logoMode").value;
+  var logoMd="",note=false,mode=$("logoMode").value,imode=$("imgMode").value,body=r.md;
   $("logoPrev").style.display="none";
   if(mode!=="none"&&r.logoUrl){
     try{
       if(mode==="link"){
-        logoMd="![logo]("+r.logoUrl+")\n\n";
+        logoMd="![logo|"+LOGOW+"]("+r.logoUrl+") ";
         $("logoPrev").src=r.logoUrl;$("logoPrev").style.display="block";
       }else{
         st("Скачиваю и сжимаю логотип...");
-        var small=await compressLogo(await getBlob(r.logoUrl));
+        var small=await compressImg(await getBlob(r.logoUrl),80,MAXLOGO);
         var du=await blobToDataUrl(small);
-        logoMd="![logo]("+du+")\n\n";
+        logoMd="![logo|"+LOGOW+"]("+du+") ";
         $("logoPrev").src=du;$("logoPrev").style.display="block";
         st("Готово. Логотип "+(small.size/1024).toFixed(1)+" КБ.");note=true;
       }
     }catch(e){st("Текст готов, логотип пропущен: "+e.message,true);note=true}
   }
+  if(imode==="embed"&&r.imgs.length){
+    var ok=0;
+    for(var i=0;i<r.imgs.length;i++){
+      st("Картинка "+(i+1)+" из "+r.imgs.length+"...");
+      try{
+        var sb=await compressImg(await getBlob(r.imgs[i]),640,MAXIMG);
+        var u2=await blobToDataUrl(sb);
+        body=body.split("]("+r.imgs[i]+")").join("]("+u2+")");ok++;
+      }catch(e){}
+    }
+    st("Готово. Картинок сжато: "+ok+" из "+r.imgs.length+(ok<r.imgs.length?" (остальные оставлены ссылками)":"")+".");note=true;
+  }
   var head="";
   if($("meta").checked){
     head="---\ntitle: "+yamlStr(r.title)+"\nsource: "+yamlStr(srcLabel)+"\nsaved: "+new Date().toISOString().slice(0,10)+"\n"+(r.byline?"author: "+yamlStr(r.byline)+"\n":"")+"---\n\n";
   }
-  $("out").value=head+logoMd+"# "+r.title+"\n\n"+r.md+"\n";
+  $("out").value=head+"# "+logoMd+r.title+"\n\n"+body+"\n";
   cur.name=safeName(r.title);
   if(!note)st("Готово.");
 }

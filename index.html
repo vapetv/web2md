@@ -62,6 +62,10 @@ summary{cursor:pointer;color:var(--mut)}
 <option value="link">Ссылка на логотип в интернете</option>
 <option value="none">Без логотипа</option>
 </select>
+<label for="vault">Хранилище Obsidian (vault)</label>
+<input id="vault" type="text" autocomplete="off">
+<label for="folder">Папка для заметок</label>
+<input id="folder" type="text" autocomplete="off">
 <label for="worker">Адрес прокси (Cloudflare Worker)</label>
 <input id="worker" type="text" autocomplete="off">
 <label class="chk"><input id="meta" type="checkbox" checked> Шапка со ссылкой и датой (YAML)</label>
@@ -75,6 +79,7 @@ summary{cursor:pointer;color:var(--mut)}
 <div class="row">
 <button id="copy">Копировать</button>
 <button id="dl">Скачать .md</button>
+<button id="obs">В Obsidian</button>
 </div>
 
 <script>/*
@@ -3685,6 +3690,10 @@ $("imgMax").value=store("imgMax")||"5";
 $("imgMode").onchange=function(){store("imgMode",this.value)};
 $("imgMax").onchange=function(){store("imgMax",this.value)};
 $("meta").checked=store("meta")!=="0";
+$("vault").value=store("vault")||"Obsidian";
+$("folder").value=store("folder")||"В обработке";
+$("vault").onchange=function(){store("vault",this.value.trim())};
+$("folder").onchange=function(){store("folder",this.value.trim())};
 $("worker").onchange=function(){store("worker",this.value.trim())};
 $("logoMode").onchange=function(){store("logoMode",this.value)};
 $("meta").onchange=function(){store("meta",this.checked?"1":"0")};
@@ -3872,6 +3881,15 @@ $("dl").onclick=function(){
   var a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([t],{type:"text/markdown"}));
   a.download=cur.name+".md";document.body.appendChild(a);a.click();a.remove();
+};
+
+$("obs").onclick=async function(){
+  var t=$("out").value;if(!t){st("Сначала сконвертируй страницу",true);return}
+  var v=$("vault").value.trim(),f=$("folder").value.trim().replace(/^\/+|\/+$/g,"");
+  var path=(f?f+"/":"")+cur.name;
+  try{await navigator.clipboard.writeText(t)}catch(e){$("out").select();document.execCommand("copy")}
+  st("Открываю Obsidian...");
+  location.href="obsidian://new?vault="+encodeURIComponent(v)+"&file="+encodeURIComponent(path)+"&clipboard";
 };
 
 // «Поделиться» / ссылка в адресе: ?url=... или ?text=...

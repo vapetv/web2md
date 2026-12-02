@@ -3897,7 +3897,12 @@ $("obs").onclick=async function(){
   var p=new URLSearchParams(location.search);
   var u=p.get("url")||p.get("text")||"";
   var m=u.match(/https?:\/\/\S+/);
-  if(m){$("url").value=m[0];$("go").click()}
+  if(m){
+    var v=$("vault").value.trim();
+    $("url").value=m[0];
+    st("Открываю Obsidian...");
+    location.href="obsidian://web2md?"+(v?"vault="+encodeURIComponent(v)+"&":"")+"url="+encodeURIComponent(m[0]);
+  }
 })();
 })();
 </script>

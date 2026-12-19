@@ -22,7 +22,7 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
 </head>
 <body>
 <h1>Отправить заметку</h1>
-<p>Заметка скопирована из Obsidian. Нажми кнопку, выбери приложение (например, Claude), и она уйдёт файлом .md.</p>
+<p>Заметка передана из Obsidian. Нажми кнопку, выбери приложение (например, Claude), и она уйдёт файлом .md.</p>
 <button id="go">Поделиться файлом .md</button>
 <button id="dl" class="sec">Скачать файл .md</button>
 <button id="txt" class="sec">Поделиться только текстом</button>
@@ -38,13 +38,30 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
 
   function msg(t){ $('msg').textContent = t || ''; }
 
+  async function unpack(b64){
+    var s = b64.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bin = atob(s), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var ds = new DecompressionStream('gzip');
+    var w = ds.writable.getWriter(); w.write(bytes); w.close();
+    return await new Response(ds.readable).text();
+  }
+
   async function load(){
     var typed = $('area').value.trim();
     if (typed) { text = typed; return true; }
-    try {
-      text = await navigator.clipboard.readText();
-    } catch (e) {
-      text = '';
+    text = '';
+    // заметка приехала внутри адреса: буфер не нужен
+    if (params.get('d')) {
+      try { text = await unpack(params.get('d')); } catch (e) { text = ''; }
+    }
+    if (!text) {
+      try {
+        text = await navigator.clipboard.readText();
+      } catch (e) {
+        text = '';
+      }
     }
     if (!text.trim()) {
       $('area').style.display = 'block';

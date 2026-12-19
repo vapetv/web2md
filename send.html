@@ -24,8 +24,9 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
 <h1>Отправить заметку</h1>
 <p>Заметка передана из Obsidian. Нажми кнопку, выбери приложение (например, Claude), и она уйдёт файлом .md.</p>
 <button id="go">Поделиться файлом .md</button>
-<button id="dl" class="sec">Скачать файл .md</button>
+<button id="go2" class="sec">Файл .txt (если .md не прошёл)</button>
 <button id="txt" class="sec">Поделиться только текстом</button>
+<button id="dl" class="sec">Скачать файл .md</button>
 <div id="msg"></div>
 <div id="info"></div>
 <textarea id="area" placeholder="Если буфер не прочитался, вставь сюда текст заметки, потом нажми кнопку ещё раз"></textarea>
@@ -51,6 +52,7 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
   async function load(){
     var typed = $('area').value.trim();
     if (typed) { text = typed; return true; }
+    if (text.trim()) return true;
     text = '';
     // заметка приехала внутри адреса: буфер не нужен
     if (params.get('d')) {
@@ -78,28 +80,21 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
     return new File([text], name + '.' + ext, { type: type });
   }
 
-  async function shareFile(){
-    if (!(await load())) return;
-    var log = [];
-    log.push('share: ' + (navigator.share ? 'есть' : 'нет') + ', canShare: ' + (navigator.canShare ? 'есть' : 'нет') + ', окно: ' + (window.matchMedia('(display-mode: standalone)').matches ? 'приложение' : 'браузер'));
-    var variants = [['text/markdown', 'md'], ['text/plain', 'md'], ['text/plain', 'txt']];
-    for (var i = 0; i < variants.length; i++) {
-      var f = file(variants[i][0], variants[i][1]);
-      var can = null;
-      try { can = navigator.canShare ? navigator.canShare({ files: [f] }) : null; } catch (e) { can = 'ошибка ' + e.name; }
-      log.push(variants[i][0] + ' .' + variants[i][1] + ': canShare=' + can);
-      // если проверка недоступна или отказала, всё равно пробуем: на части телефонов share работает и так
-      if (can === false || !navigator.share) continue;
-      try {
-        await navigator.share({ files: [f], title: name });
-        msg('Готово.');
-        return;
-      } catch (e) {
-        if (e && e.name === 'AbortError') { msg('Отменено.'); return; }
-        log.push('  отказ: ' + (e && e.name) + (e && e.message ? ' ' + e.message : ''));
-      }
+  // Одна попытка на одно нажатие: после отказа Chrome жест сгорает.
+  async function shareOne(type, ext){
+    if (!text.trim() && !(await load())) return;
+    var f = file(type, ext);
+    var can = null;
+    try { can = navigator.canShare ? navigator.canShare({ files: [f] }) : null; } catch (e) { can = 'ошибка ' + e.name; }
+    var head = type + ' .' + ext + ': canShare=' + can;
+    if (!navigator.share || can === false) { msg(head + '\nПопробуй другую кнопку.'); return; }
+    try {
+      await navigator.share({ files: [f], title: name });
+      msg('Готово.');
+    } catch (e) {
+      if (e && e.name === 'AbortError') { msg('Отменено.'); return; }
+      msg(head + '\nОтказ: ' + (e && e.name) + (e && e.message ? ' ' + e.message : '') + '\nПопробуй другую кнопку.');
     }
-    msg('Телефон не принимает файл из браузера. Нажми «Поделиться только текстом» или «Скачать файл .md».\n\n' + log.join('\n'));
   }
 
   async function shareText(){
@@ -122,7 +117,10 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
     msg('Файл скачан в загрузки телефона.');
   }
 
-  $('go').addEventListener('click', shareFile);
+  // заметку разворачиваем сразу, чтобы по нажатию делиться без задержки
+  if (params.get('d')) { load(); }
+  $('go').addEventListener('click', function(){ shareOne('text/markdown', 'md'); });
+  $('go2').addEventListener('click', function(){ shareOne('text/plain', 'txt'); });
   $('txt').addEventListener('click', shareText);
   $('dl').addEventListener('click', download);
 })();

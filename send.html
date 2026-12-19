@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1d5c63">
+<title>Отправить заметку</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f3f4f6;--acc:#1d5c63;--line:#d4d4d8}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#f0f0f0;--mut:#9a9aa2;--card:#222226;--acc:#3a9aa6;--line:#3a3a40}}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 16px 40px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;max-width:560px;margin-inline:auto}
+h1{font-size:20px;margin:6px 0 4px}
+p{margin:6px 0;color:var(--mut);font-size:14px}
+button{font:inherit;border:0;border-radius:14px;cursor:pointer}
+#go{display:block;width:100%;min-height:76px;margin:18px 0 10px;background:var(--acc);color:#fff;font-size:19px;font-weight:600}
+.sec{width:100%;min-height:52px;margin:6px 0;background:var(--card);color:var(--fg)}
+#info{margin:12px 0;padding:12px;border-radius:12px;background:var(--card);font-size:14px;display:none;white-space:pre-wrap;overflow-wrap:anywhere}
+#msg{margin:10px 0;font-size:14px;color:var(--mut)}
+textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:14px/1.4 monospace}
+</style>
+</head>
+<body>
+<h1>Отправить заметку</h1>
+<p>Заметка скопирована из Obsidian. Нажми кнопку, выбери приложение (например, Claude), и она уйдёт файлом .md.</p>
+<button id="go">Поделиться файлом .md</button>
+<button id="dl" class="sec">Скачать файл .md</button>
+<button id="txt" class="sec">Поделиться только текстом</button>
+<div id="msg"></div>
+<div id="info"></div>
+<textarea id="area" placeholder="Если буфер не прочитался, вставь сюда текст заметки, потом нажми кнопку ещё раз"></textarea>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var params = new URLSearchParams(location.hash.slice(1));
+  var name = (params.get('n') || 'Заметка').replace(/[\\/:*?"<>|#\n\r]+/g, ' ').trim() || 'Заметка';
+  var text = '';
+
+  function msg(t){ $('msg').textContent = t || ''; }
+
+  async function load(){
+    var typed = $('area').value.trim();
+    if (typed) { text = typed; return true; }
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      text = '';
+    }
+    if (!text.trim()) {
+      $('area').style.display = 'block';
+      msg('Не удалось прочитать буфер. Вставь текст заметки в поле ниже и нажми кнопку ещё раз.');
+      return false;
+    }
+    var words = (text.match(/\S+/g) || []).length;
+    $('info').style.display = 'block';
+    $('info').textContent = name + '.md\n' + words + ' слов, ' + Math.round(text.length / 1024) + ' КБ\n\n' + text.slice(0, 160).replace(/\n+/g, ' ') + '…';
+    return true;
+  }
+
+  function file(type, ext){
+    return new File([text], name + '.' + ext, { type: type });
+  }
+
+  async function shareFile(){
+    if (!(await load())) return;
+    var variants = [['text/markdown', 'md'], ['text/plain', 'md'], ['text/plain', 'txt']];
+    for (var i = 0; i < variants.length; i++) {
+      var f = file(variants[i][0], variants[i][1]);
+      if (navigator.canShare && navigator.canShare({ files: [f] })) {
+        try {
+          await navigator.share({ files: [f], title: name });
+          msg('Готово.');
+          return;
+        } catch (e) {
+          if (e && e.name === 'AbortError') { msg('Отменено.'); return; }
+        }
+      }
+    }
+    msg('Телефон не принимает файл из браузера. Нажми «Скачать файл .md» или «Поделиться только текстом».');
+  }
+
+  async function shareText(){
+    if (!(await load())) return;
+    try {
+      if (navigator.share) { await navigator.share({ title: name, text: text }); msg('Готово.'); return; }
+    } catch (e) {
+      if (e && e.name === 'AbortError') { msg('Отменено.'); return; }
+    }
+    msg('Системное меню недоступно. Текст остался в буфере, вставь его вручную.');
+  }
+
+  async function download(){
+    if (!(await load())) return;
+    var url = URL.createObjectURL(file('text/markdown', 'md'));
+    var a = document.createElement('a');
+    a.href = url; a.download = name + '.md';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    msg('Файл скачан в загрузки телефона.');
+  }
+
+  $('go').addEventListener('click', shareFile);
+  $('txt').addEventListener('click', shareText);
+  $('dl').addEventListener('click', download);
+})();
+</script>
+</body>
+</html>

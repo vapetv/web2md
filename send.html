@@ -16,7 +16,7 @@ button{font:inherit;border:0;border-radius:14px;cursor:pointer}
 #go{display:block;width:100%;min-height:76px;margin:18px 0 10px;background:var(--acc);color:#fff;font-size:19px;font-weight:600}
 .sec{width:100%;min-height:52px;margin:6px 0;background:var(--card);color:var(--fg)}
 #info{margin:12px 0;padding:12px;border-radius:12px;background:var(--card);font-size:14px;display:none;white-space:pre-wrap;overflow-wrap:anywhere}
-#msg{margin:10px 0;font-size:14px;color:var(--mut)}
+#msg{margin:10px 0;font-size:14px;color:var(--mut);white-space:pre-wrap;overflow-wrap:anywhere}
 textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:14px/1.4 monospace}
 </style>
 </head>
@@ -80,20 +80,26 @@ textarea{display:none;width:100%;min-height:200px;margin-top:8px;padding:10px;bo
 
   async function shareFile(){
     if (!(await load())) return;
+    var log = [];
+    log.push('share: ' + (navigator.share ? 'есть' : 'нет') + ', canShare: ' + (navigator.canShare ? 'есть' : 'нет') + ', окно: ' + (window.matchMedia('(display-mode: standalone)').matches ? 'приложение' : 'браузер'));
     var variants = [['text/markdown', 'md'], ['text/plain', 'md'], ['text/plain', 'txt']];
     for (var i = 0; i < variants.length; i++) {
       var f = file(variants[i][0], variants[i][1]);
-      if (navigator.canShare && navigator.canShare({ files: [f] })) {
-        try {
-          await navigator.share({ files: [f], title: name });
-          msg('Готово.');
-          return;
-        } catch (e) {
-          if (e && e.name === 'AbortError') { msg('Отменено.'); return; }
-        }
+      var can = null;
+      try { can = navigator.canShare ? navigator.canShare({ files: [f] }) : null; } catch (e) { can = 'ошибка ' + e.name; }
+      log.push(variants[i][0] + ' .' + variants[i][1] + ': canShare=' + can);
+      // если проверка недоступна или отказала, всё равно пробуем: на части телефонов share работает и так
+      if (can === false || !navigator.share) continue;
+      try {
+        await navigator.share({ files: [f], title: name });
+        msg('Готово.');
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') { msg('Отменено.'); return; }
+        log.push('  отказ: ' + (e && e.name) + (e && e.message ? ' ' + e.message : ''));
       }
     }
-    msg('Телефон не принимает файл из браузера. Нажми «Скачать файл .md» или «Поделиться только текстом».');
+    msg('Телефон не принимает файл из браузера. Нажми «Поделиться только текстом» или «Скачать файл .md».\n\n' + log.join('\n'));
   }
 
   async function shareText(){
